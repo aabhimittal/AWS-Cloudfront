@@ -40,3 +40,27 @@ jobs:
 
       - name: Smoke-run the end-to-end simulation
         run: python examples/simulation.py
+
+      - name: Smoke-run the streaming demo
+        run: python examples/streaming_demo.py
+
+      - name: Smoke-run the async-edge demo
+        run: python examples/async_demo.py
+
+      - name: Smoke-test the dashboard (boot, poll /api/metrics, shut down)
+        run: |
+          python - <<'PY'
+          import sys, threading, time, json, urllib.request
+          sys.path.insert(0, "src")
+          from cdn.dashboard.server import LiveSimulation, _make_handler
+          from http.server import ThreadingHTTPServer
+          sim = LiveSimulation(tick_seconds=0.1, requests_per_tick=100); sim.start()
+          httpd = ThreadingHTTPServer(("127.0.0.1", 8099), _make_handler(sim))
+          threading.Thread(target=httpd.serve_forever, daemon=True).start()
+          time.sleep(1.5)
+          data = json.loads(urllib.request.urlopen("http://127.0.0.1:8099/api/metrics").read())
+          assert data["totals"]["requests"] > 0, data
+          assert len(data["edges"]) == 6
+          httpd.shutdown(); sim.stop()
+          print("dashboard smoke test OK:", data["totals"]["requests"], "requests")
+          PY
