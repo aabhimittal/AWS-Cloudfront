@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "netflix-inspired-cdn"
+version = "1.0.0"
+description = "A complete, in-depth, Netflix/CloudFront-inspired CDN reference implementation (stdlib-only)."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Abhishek Mittal" }]
+keywords = ["cdn", "cloudfront", "netflix", "open-connect", "caching", "w-tinylfu", "consistent-hashing"]
+
+# Deliberately ZERO runtime dependencies: the entire CDN is built on the Python
+# standard library, so it runs anywhere with a stock interpreter and stays
+# trivially auditable. Development extras (pytest) are optional — the bundled
+# `tests/run_tests.py` runner needs nothing beyond stdlib either.
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
