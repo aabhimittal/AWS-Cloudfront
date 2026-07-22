@@ -1,0 +1,42 @@
+# Continuous integration.
+#
+# The project has ZERO runtime or test dependencies, so CI is deliberately
+# minimal: on every push and pull request we (1) byte-compile every module to
+# catch syntax errors, (2) run the full test suite with the bundled stdlib
+# runner, and (3) smoke-run the end-to-end simulation. We do this across several
+# Python versions to back up the "runs anywhere on stock Python 3.9+" claim.
+name: CI
+
+on:
+  push:
+    branches: ["main", "claude/**"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      # Don't cancel the whole matrix if one version fails — we want to see
+      # exactly which interpreters pass.
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.11", "3.12"]
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Byte-compile all sources (syntax check)
+        run: python -m compileall -q src examples tests
+
+      - name: Run the test suite (zero-dependency runner)
+        run: python tests/run_tests.py
+
+      - name: Smoke-run the end-to-end simulation
+        run: python examples/simulation.py
