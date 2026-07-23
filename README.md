@@ -36,6 +36,7 @@ algorithms (W-TinyLFU, bounded-load consistent hashing), and the strategy
 - [The request lifecycle (the core flow)](#the-request-lifecycle-the-core-flow)
 - [Quick start](#quick-start)
 - [Simulation results](#simulation-results)
+- [Extensions: streaming, an async edge, a live dashboard](#extensions)
 - [Repository layout](#repository-layout)
 - [How the latency model works](#how-the-latency-model-works)
 - [Design principles](#design-principles)
@@ -206,9 +207,14 @@ No installation or dependencies required — just Python 3.9+.
 python examples/simulation.py
 #   ...or:  make sim
 
-# 2. Run the test suite (51 tests; uses pytest if present, else the stdlib runner)
+# 2. Run the test suite (70 tests; uses pytest if present, else the stdlib runner)
 python tests/run_tests.py
 #   ...or:  make test
+
+# 3. Explore the extensions
+python examples/streaming_demo.py     # adaptive-bitrate streaming + QoE
+python examples/async_demo.py         # real concurrency + request coalescing
+python examples/dashboard.py          # live metrics dashboard → http://127.0.0.1:8000
 ```
 
 Use it as a library:
@@ -281,6 +287,53 @@ LRU's adaptivity in one policy:
 
 ---
 
+## Extensions
+
+Three larger features build on the core — each reusing the caches, routing,
+origin, and proactive filler unchanged, and each still **pure standard library**.
+Full detail (with diagrams) is in [`docs/EXTENSIONS.md`](docs/EXTENSIONS.md).
+
+### 1. Adaptive-bitrate (HLS) streaming — `cdn.streaming`
+
+Real ABR video: titles are published as a **ladder of renditions** (240p…4K) cut
+into cacheable **segments**, described by genuine **HLS `.m3u8` manifests**. A
+playback session runs one of three ABR algorithms (throughput / buffer-based /
+hybrid), models the client buffer, and reports **Quality of Experience** (startup
+delay, rebuffering, average bitrate, QoE score). Every segment is just a
+`ContentObject`, so W-TinyLFU, tiered caching, and proactive fills apply to video
+unchanged. `python examples/streaming_demo.py`.
+
+At scale the CDN's value is stark — 40 viewers of a new episode:
+
+| Strategy | Peak origin egress |
+|---|---|
+| Reactive (cold caches) | 0.28 GB |
+| Proactive (pre-positioned overnight) | **0.00 GB** (−100%) |
+
+### 2. A real asyncio edge with request coalescing — `cdn.aio`
+
+Where the sync edge only *counts* the origin shield, the async edge *demonstrates*
+it: concurrent misses genuinely overlap on the event loop, and all but the first
+**coalesce onto a single in-flight origin fetch** (`asyncio.Future` single-flight).
+`python examples/async_demo.py`:
+
+| Scenario | Origin fetches |
+|---|---|
+| 2,000 concurrent requests, **same** new key | **1** (1,999 coalesced, ~one fetch's wall time) |
+| 2,000 concurrent requests, 200 distinct keys | **200** (one per distinct object) |
+| 5,000 concurrent cached requests | 0 (~40,000 req/s on one thread) |
+
+### 3. A live metrics dashboard — `cdn.dashboard`
+
+A background simulation thread + a stdlib HTTP server serve a self-updating,
+dependency-free web dashboard: live stat tiles, a hand-rolled canvas sparkline,
+per-edge health, streaming QoE, and an event log. `python examples/dashboard.py`,
+then open http://127.0.0.1:8000.
+
+![CDN live dashboard](docs/images/dashboard.png)
+
+---
+
 ## Repository layout
 
 ```
@@ -302,12 +355,20 @@ AWS-Cloudfront/
 │   │   └── proactive_filler.py       # Off-peak predictive pre-positioning (Open Connect)
 │   ├── invalidation/invalidator.py   # Active purge vs. passive versioned invalidation
 │   ├── health/health_checker.py      # Probes with hysteresis + circuit breaker
-│   └── observability/metrics.py      # Hit ratios, offload, latency percentiles
-├── examples/simulation.py            # The deterministic end-to-end guided tour
-├── tests/                            # 51 tests (pytest-compatible + stdlib runner)
+│   ├── observability/metrics.py      # Hit ratios, offload, latency percentiles
+│   ├── streaming/                    # [ext] HLS manifests, ABR algorithms, playback + QoE
+│   ├── aio/                          # [ext] asyncio edge + origin with real coalescing
+│   └── dashboard/                    # [ext] live HTTP metrics dashboard (stdlib only)
+├── examples/
+│   ├── simulation.py                 # The deterministic end-to-end guided tour
+│   ├── streaming_demo.py             # HLS + ABR + QoE
+│   ├── async_demo.py                 # real concurrency + coalescing
+│   └── dashboard.py                  # launch the live dashboard
+├── tests/                            # 70 tests (pytest-compatible + stdlib runner)
 ├── docs/
 │   ├── ARCHITECTURE.md               # Deep component design + all flow diagrams
-│   └── NOVEL_APPROACHES.md           # The six novel techniques, explained with evidence
+│   ├── NOVEL_APPROACHES.md           # The six novel techniques, explained with evidence
+│   └── EXTENSIONS.md                 # Streaming, async edge, and dashboard deep dive
 ├── pyproject.toml · Makefile · LICENSE
 ```
 
